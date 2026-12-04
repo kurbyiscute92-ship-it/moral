@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "Submission": {
+      "title": "Submission",
+      "description": "Student moral reflection, cyber-conflict choice trajectory, emotion change, problem statements, action plan, and teacher rubric evaluation record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "student": {
+          "type": "object",
+          "description": "Student grade, classRoom, studentNumber, and name"
+        },
+        "scenarioId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scenarioTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "situationType": {
+          "type": "string",
+          "enum": ["non_victim", "victim"],
+          "maxLength": 20
+        },
+        "role": {
+          "type": "string",
+          "enum": ["bystander", "mediator", "victim"],
+          "maxLength": 20
+        },
+        "roleLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "initialChoiceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "initialChoiceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "initialChoiceCategory": {
+          "type": "string",
+          "enum": ["conform", "bystander", "support", "upstander"],
+          "maxLength": 20
+        },
+        "finalChoiceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "finalChoiceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "finalChoiceCategory": {
+          "type": "string",
+          "enum": ["conform", "bystander", "support", "upstander"],
+          "maxLength": 20
+        },
+        "choiceHistory": {
+          "type": "array",
+          "description": "Ordered list of student choice attempts and reasons (max 20 entries)"
+        },
+        "feltEmotions": {
+          "type": "array",
+          "description": "Initial emotion tags chosen by the student (max 10 entries)"
+        },
+        "afterEmotions": {
+          "type": "array",
+          "description": "Post-outcome emotion tags chosen by the student (max 10 entries)"
+        },
+        "emotionChangeReflection": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "originalHurtfulText": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "rewrittenKindText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "problemStatementId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "problemStatementIds": {
+          "type": "array",
+          "description": "Multiple problematic chat message IDs selected by the student (max 10 entries)"
+        },
+        "problemStatementText": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "problemStatementTexts": {
+          "type": "array",
+          "description": "Texts of problematic chat messages selected by the student (max 10 entries)"
+        },
+        "problemReasonText": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "messageScore": {
+          "type": "number"
+        },
+        "selectedValues": {
+          "type": "array",
+          "description": "Moral values chosen by the student (max 10 entries)"
+        },
+        "reflectionText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "actionPlanText": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "heartTempBefore": {
+          "type": "number"
+        },
+        "heartTempAfter": {
+          "type": "number"
+        },
+        "moralReasoning": {
+          "type": "object",
+          "description": "Inferred developmental moral reasoning stage and teacher guidance"
+        },
+        "autoRubric": {
+          "type": "object",
+          "description": "Objective auto-analyzed rubric scores"
+        },
+        "teacherRubric": {
+          "type": "object",
+          "description": "Teacher rubric scores"
+        },
+        "teacherFeedback": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "evaluatedByTeacher": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "student",
+        "scenarioId",
+        "scenarioTitle",
+        "role",
+        "roleLabel",
+        "initialChoiceId",
+        "initialChoiceLabel",
+        "initialChoiceCategory",
+        "finalChoiceId",
+        "finalChoiceLabel",
+        "finalChoiceCategory",
+        "feltEmotions",
+        "originalHurtfulText",
+        "rewrittenKindText",
+        "messageScore",
+        "selectedValues",
+        "reflectionText",
+        "heartTempBefore",
+        "heartTempAfter",
+        "autoRubric",
+        "evaluatedByTeacher",
+        "createdAt"
+      ]
+    },
+    "RosterStudent": {
+      "title": "RosterStudent",
+      "description": "Classroom student roster entry managed by teachers (grade, classRoom, studentNumber, name).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "classRoom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "studentNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "grade",
+        "classRoom",
+        "studentNumber",
+        "name",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Cross-device classroom submissions and teacher evaluations (no login required)."
+    },
+    "/roster/{rosterId}": {
+      "schema": { "$ref": "#/entities/RosterStudent" },
+      "description": "Classroom student roster entries managed by teachers (add, edit, delete)."
+    }
+  }
+}

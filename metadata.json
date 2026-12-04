@@ -1,0 +1,6 @@
+{
+  "name": "마음온 배움터",
+  "description": "초등학교 4~6학년 도덕과 사이버 언어 예절 및 공감 실천 시뮬레이션·교사 평가 웹앱",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

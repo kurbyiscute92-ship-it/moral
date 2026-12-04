@@ -1,0 +1,221 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRubricScores(r) {
+      return r is map
+        && r.keys().hasOnly(['empathyRewrite', 'moralAction', 'reflectionDepth'])
+        && r.empathyRewrite in ['상', '중', '노력 요함']
+        && r.moralAction in ['상', '중', '노력 요함']
+        && r.reflectionDepth in ['상', '중', '노력 요함'];
+    }
+
+    function isValidStudent(s) {
+      return s is map
+        && s.keys().hasOnly(['grade', 'classRoom', 'studentNumber', 'name'])
+        && s.grade is string && s.grade.size() > 0 && s.grade.size() <= 10
+        && s.classRoom is string && s.classRoom.size() > 0 && s.classRoom.size() <= 10
+        && s.studentNumber is string && s.studentNumber.size() > 0 && s.studentNumber.size() <= 10
+        && s.name is string && s.name.size() > 0 && s.name.size() <= 30;
+    }
+
+    function isBoundedStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 60));
+    }
+
+    function isBoundedTextArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 400));
+    }
+
+    function isValidChoiceHistory(history) {
+      return history is list
+        && history.size() <= 20
+        && (
+          history.size() == 0 || (
+            history[0] is map
+            && history[0].keys().hasOnly(['choiceId', 'choiceLabel', 'choiceCategory', 'reason', 'timestamp'])
+            && history[0].choiceId is string && history[0].choiceId.size() <= 64
+            && history[0].choiceLabel is string && history[0].choiceLabel.size() <= 160
+            && history[0].choiceCategory in ['conform', 'bystander', 'support', 'upstander']
+            && history[0].reason is string && history[0].reason.size() <= 600
+            && history[0].timestamp is string && history[0].timestamp.size() <= 64
+          )
+        );
+    }
+
+    function isValidMoralReasoning(mr) {
+      return mr is map
+        && mr.keys().hasOnly([
+          'stageCode', 'stageLabel', 'levelLabel',
+          'initialStageCode', 'initialStageLabel',
+          'evidenceSummary', 'teacherGuidance', 'source'
+        ])
+        && mr.stageCode in ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+        && mr.stageLabel is string && mr.stageLabel.size() <= 80
+        && mr.levelLabel is string && mr.levelLabel.size() <= 80
+        && (!('initialStageCode' in mr) || mr.initialStageCode in ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'])
+        && (!('initialStageLabel' in mr) || (mr.initialStageLabel is string && mr.initialStageLabel.size() <= 80))
+        && mr.evidenceSummary is string && mr.evidenceSummary.size() <= 600
+        && mr.teacherGuidance is string && mr.teacherGuidance.size() <= 600
+        && (!('source' in mr) || mr.source in ['ai', 'rule']);
+    }
+
+    function isValidSubmissionShape(data) {
+      return data.keys().hasOnly([
+          'id', 'student', 'scenarioId', 'scenarioTitle', 'situationType',
+          'role', 'roleLabel',
+          'initialChoiceId', 'initialChoiceLabel', 'initialChoiceCategory',
+          'finalChoiceId', 'finalChoiceLabel', 'finalChoiceCategory',
+          'choiceHistory', 'feltEmotions', 'afterEmotions', 'emotionChangeReflection',
+          'originalHurtfulText', 'rewrittenKindText',
+          'problemStatementId', 'problemStatementIds', 'problemStatementText', 'problemStatementTexts', 'problemReasonText',
+          'messageScore', 'selectedValues', 'reflectionText', 'actionPlanText',
+          'heartTempBefore', 'heartTempAfter', 'moralReasoning',
+          'autoRubric', 'teacherRubric', 'teacherFeedback', 'evaluatedByTeacher', 'createdAt'
+        ])
+        && isValidStudent(data.student)
+        && data.scenarioId is string && data.scenarioId.size() > 0 && data.scenarioId.size() <= 64
+        && data.scenarioTitle is string && data.scenarioTitle.size() <= 120
+        && (!('situationType' in data) || data.situationType in ['non_victim', 'victim'])
+        && data.role in ['bystander', 'mediator', 'victim']
+        && data.roleLabel is string && data.roleLabel.size() <= 50
+        && data.initialChoiceId is string && data.initialChoiceId.size() <= 64
+        && data.initialChoiceLabel is string && data.initialChoiceLabel.size() <= 160
+        && data.initialChoiceCategory in ['conform', 'bystander', 'support', 'upstander']
+        && data.finalChoiceId is string && data.finalChoiceId.size() <= 64
+        && data.finalChoiceLabel is string && data.finalChoiceLabel.size() <= 160
+        && data.finalChoiceCategory in ['conform', 'bystander', 'support', 'upstander']
+        && (!('choiceHistory' in data) || isValidChoiceHistory(data.choiceHistory))
+        && isBoundedStringArray(data.feltEmotions, 10)
+        && (!('afterEmotions' in data) || isBoundedStringArray(data.afterEmotions, 10))
+        && (!('emotionChangeReflection' in data) || (data.emotionChangeReflection is string && data.emotionChangeReflection.size() <= 1200))
+        && data.originalHurtfulText is string && data.originalHurtfulText.size() <= 400
+        && data.rewrittenKindText is string && data.rewrittenKindText.size() <= 500
+        && (!('problemStatementId' in data) || (data.problemStatementId is string && data.problemStatementId.size() <= 64))
+        && (!('problemStatementIds' in data) || isBoundedStringArray(data.problemStatementIds, 10))
+        && (!('problemStatementText' in data) || (data.problemStatementText is string && data.problemStatementText.size() <= 1200))
+        && (!('problemStatementTexts' in data) || isBoundedTextArray(data.problemStatementTexts, 10))
+        && (!('problemReasonText' in data) || (data.problemReasonText is string && data.problemReasonText.size() <= 1000))
+        && data.messageScore is number && data.messageScore >= 0 && data.messageScore <= 100
+        && isBoundedStringArray(data.selectedValues, 10)
+        && data.reflectionText is string && data.reflectionText.size() > 0 && data.reflectionText.size() <= 2000
+        && (!('actionPlanText' in data) || (data.actionPlanText is string && data.actionPlanText.size() <= 1200))
+        && data.heartTempBefore is number && data.heartTempBefore >= 0 && data.heartTempBefore <= 100
+        && data.heartTempAfter is number && data.heartTempAfter >= 0 && data.heartTempAfter <= 100
+        && (!('moralReasoning' in data) || isValidMoralReasoning(data.moralReasoning))
+        && isValidRubricScores(data.autoRubric)
+        && (!('teacherRubric' in data) || isValidRubricScores(data.teacherRubric))
+        && (!('teacherFeedback' in data) || (data.teacherFeedback is string && data.teacherFeedback.size() <= 1500))
+        && data.evaluatedByTeacher is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidSubmissionUpdate(data) {
+      return data.keys().hasOnly([
+          'id', 'student', 'scenarioId', 'scenarioTitle', 'situationType',
+          'role', 'roleLabel',
+          'initialChoiceId', 'initialChoiceLabel', 'initialChoiceCategory',
+          'finalChoiceId', 'finalChoiceLabel', 'finalChoiceCategory',
+          'choiceHistory', 'feltEmotions', 'afterEmotions', 'emotionChangeReflection',
+          'originalHurtfulText', 'rewrittenKindText',
+          'problemStatementId', 'problemStatementIds', 'problemStatementText', 'problemStatementTexts', 'problemReasonText',
+          'messageScore', 'selectedValues', 'reflectionText', 'actionPlanText',
+          'heartTempBefore', 'heartTempAfter', 'moralReasoning',
+          'autoRubric', 'teacherRubric', 'teacherFeedback', 'evaluatedByTeacher', 'createdAt'
+        ])
+        && (!('teacherRubric' in data) || isValidRubricScores(data.teacherRubric))
+        && (!('teacherFeedback' in data) || (data.teacherFeedback is string && data.teacherFeedback.size() <= 1500))
+        && data.evaluatedByTeacher is bool;
+    }
+
+    function isValidRosterStudent(data) {
+      return data.keys().hasOnly(['id', 'grade', 'classRoom', 'studentNumber', 'name', 'createdAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.grade is string && data.grade.size() > 0 && data.grade.size() <= 10
+        && data.classRoom is string && data.classRoom.size() > 0 && data.classRoom.size() <= 10
+        && data.studentNumber is string && data.studentNumber.size() > 0 && data.studentNumber.size() <= 10
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 30
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
+    }
+
+    // Connection health check path required by Firestore SDK validation
+    match /test/connection {
+      allow get: if true;
+    }
+
+    function isSeedId(id) {
+      return id is string && id.matches('^sub-seed-[1-4]$');
+    }
+
+    // Classroom submissions (cross-device student submissions + teacher rubric evaluation, no login)
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId);
+      allow list: if request.query.limit != null && request.query.limit <= 500;
+      allow create: if isValidId(submissionId)
+        && isValidSubmissionShape(incoming())
+        && incoming().id == submissionId
+        && (
+          isSeedId(submissionId)
+          || (
+            incoming().evaluatedByTeacher == false
+            && !('teacherRubric' in incoming())
+            && !('teacherFeedback' in incoming())
+          )
+        );
+      allow update: if isValidId(submissionId)
+        && isValidSubmissionUpdate(incoming())
+        && incoming().evaluatedByTeacher == true
+        && incoming().id == existing().id
+        && incoming().student == existing().student
+        && incoming().scenarioId == existing().scenarioId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'teacherRubric',
+          'teacherFeedback',
+          'evaluatedByTeacher'
+        ]);
+      allow delete: if isValidId(submissionId);
+    }
+
+    // Teacher-managed classroom student roster (add, edit, delete)
+    match /roster/{rosterId} {
+      allow get: if isValidId(rosterId);
+      allow list: if request.query.limit != null && request.query.limit <= 500;
+      allow create: if isValidId(rosterId)
+        && isValidRosterStudent(incoming())
+        && incoming().id == rosterId;
+      allow update: if isValidId(rosterId)
+        && isValidRosterStudent(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'grade',
+          'classRoom',
+          'studentNumber',
+          'name'
+        ]);
+      allow delete: if isValidId(rosterId);
+    }
+  }
+}
