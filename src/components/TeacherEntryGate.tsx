@@ -6,6 +6,22 @@ interface TeacherEntryGateProps {
   onBackToLanding: () => void;
 }
 
+const STATIC_PASSCODE_SALT = 'mindon-static-gate-v1:';
+const STATIC_PASSCODE_DIGEST =
+  '96b496d4efcfce14d21cc6cab4099ac8cd0a07fa1f83f1900891df9b3797e6b2';
+
+async function verifyStaticPasscode(candidate: string): Promise<boolean> {
+  if (typeof window === 'undefined' || !window.crypto?.subtle) {
+    return false;
+  }
+  const encoded = new TextEncoder().encode(`${STATIC_PASSCODE_SALT}${candidate}`);
+  const hashBuffer = await window.crypto.subtle.digest('SHA-256', encoded);
+  const hashHex = Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return hashHex === STATIC_PASSCODE_DIGEST;
+}
+
 export const TeacherEntryGate: React.FC<TeacherEntryGateProps> = ({
   onVerified,
   onBackToLanding,
@@ -33,16 +49,27 @@ export const TeacherEntryGate: React.FC<TeacherEntryGateProps> = ({
       });
 
       const contentType = res.headers.get('content-type') || '';
-      const data = contentType.includes('application/json')
-        ? ((await res.json()) as { token?: string; error?: string })
-        : {};
-
-      if (!res.ok || !data.token) {
-        setError(data.error || '교사용 코드가 올바르지 않습니다. 다시 확인해 주세요.');
+      if (contentType.includes('application/json')) {
+        const data = (await res.json()) as { token?: string; error?: string };
+        if (!res.ok || !data.token) {
+          setError(data.error || '교사용 코드가 올바르지 않습니다. 다시 확인해 주세요.');
+          return;
+        }
+        onVerified(data.token);
         return;
       }
 
-      onVerified(data.token);
+      if (res.status === 404 || res.status === 405) {
+        const validStatic = await verifyStaticPasscode(trimmed);
+        if (validStatic) {
+          onVerified('static-teacher-session');
+          return;
+        }
+        setError('교사용 코드가 올바르지 않습니다. 다시 확인해 주세요.');
+        return;
+      }
+
+      setError('교사용 코드가 올바르지 않습니다. 다시 확인해 주세요.');
     } catch {
       setError('코드 확인 중 연결 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
     } finally {

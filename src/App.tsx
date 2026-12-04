@@ -248,6 +248,7 @@ export default function App() {
 
     let cancelled = false;
     const loadRoster = async () => {
+      if (teacherToken === 'static-teacher-session') return;
       try {
         const res = await fetch('/api/roster', {
           headers: { Authorization: `Bearer ${teacherToken}` },
@@ -446,25 +447,27 @@ export default function App() {
     }
 
     let updatedRecord: SubmissionRecord | null = null;
-    try {
-      const res = await fetch(`/api/submissions/${encodeURIComponent(id)}/evaluate`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${teacherToken}`,
-        },
-        body: JSON.stringify({ teacherRubric, teacherFeedback }),
-      });
-      if (res.status === 401) {
-        setTeacherToken(null);
-        return;
+    if (teacherToken !== 'static-teacher-session') {
+      try {
+        const res = await fetch(`/api/submissions/${encodeURIComponent(id)}/evaluate`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${teacherToken}`,
+          },
+          body: JSON.stringify({ teacherRubric, teacherFeedback }),
+        });
+        if (res.status === 401) {
+          setTeacherToken(null);
+          return;
+        }
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          updatedRecord = (await res.json()) as SubmissionRecord;
+        }
+      } catch {
+        // Fallback locally
       }
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        updatedRecord = (await res.json()) as SubmissionRecord;
-      }
-    } catch {
-      // Fallback locally
     }
 
     setSubmissions((prev) =>
@@ -509,25 +512,27 @@ export default function App() {
       // Continue with API/local fallback
     }
 
-    try {
-      const res = await fetch('/api/roster', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${teacherToken}`,
-        },
-        body: JSON.stringify(saved),
-      });
-      if (res.status === 401) {
-        setTeacherToken(null);
-        return;
+    if (teacherToken !== 'static-teacher-session') {
+      try {
+        const res = await fetch('/api/roster', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${teacherToken}`,
+          },
+          body: JSON.stringify(saved),
+        });
+        if (res.status === 401) {
+          setTeacherToken(null);
+          return;
+        }
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          saved = (await res.json()) as RosterStudent;
+        }
+      } catch {
+        // Continue with local/Firestore result
       }
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        saved = (await res.json()) as RosterStudent;
-      }
-    } catch {
-      // Continue with local/Firestore result
     }
 
     setRoster((prev) => {
@@ -549,25 +554,27 @@ export default function App() {
     }
 
     let updated: RosterStudent | null = null;
-    try {
-      const res = await fetch(`/api/roster/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${teacherToken}`,
-        },
-        body: JSON.stringify(updates),
-      });
-      if (res.status === 401) {
-        setTeacherToken(null);
-        return;
+    if (teacherToken !== 'static-teacher-session') {
+      try {
+        const res = await fetch(`/api/roster/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${teacherToken}`,
+          },
+          body: JSON.stringify(updates),
+        });
+        if (res.status === 401) {
+          setTeacherToken(null);
+          return;
+        }
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          updated = (await res.json()) as RosterStudent;
+        }
+      } catch {
+        // Fallback locally
       }
-      const contentType = res.headers.get('content-type') || '';
-      if (res.ok && contentType.includes('application/json')) {
-        updated = (await res.json()) as RosterStudent;
-      }
-    } catch {
-      // Fallback locally
     }
 
     setRoster((prev) =>
@@ -584,17 +591,19 @@ export default function App() {
       // Continue with API/local fallback
     }
 
-    try {
-      const res = await fetch(`/api/roster/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${teacherToken}` },
-      });
-      if (res.status === 401) {
-        setTeacherToken(null);
-        return;
+    if (teacherToken !== 'static-teacher-session') {
+      try {
+        const res = await fetch(`/api/roster/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${teacherToken}` },
+        });
+        if (res.status === 401) {
+          setTeacherToken(null);
+          return;
+        }
+      } catch {
+        // Continue locally
       }
-    } catch {
-      // Continue locally
     }
 
     setRoster((prev) => prev.filter((item) => item.id !== id));
@@ -628,17 +637,19 @@ export default function App() {
       // ignore Firestore offline roster reset error
     }
 
-    try {
-      await fetch('/api/submissions/reset', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${teacherToken}` },
-      });
-      await fetch('/api/roster/reset', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${teacherToken}` },
-      });
-    } catch {
-      // ignore static/offline reset error
+    if (teacherToken !== 'static-teacher-session') {
+      try {
+        await fetch('/api/submissions/reset', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${teacherToken}` },
+        });
+        await fetch('/api/roster/reset', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${teacherToken}` },
+        });
+      } catch {
+        // ignore static/offline reset error
+      }
     }
 
     setResetNotice('모든 입력 데이터가 초기 상태로 돌아갔습니다.');
