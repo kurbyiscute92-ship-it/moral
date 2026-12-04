@@ -126,23 +126,6 @@ export const TopNav: React.FC<TopNavProps> = ({
             <>
               <button
                 type="button"
-                onClick={() => void handleCopyPortalLink('teacher')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-              >
-                {copiedRole === 'teacher' ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-                    <span>교사용 링크 복사됨</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" aria-hidden="true" />
-                    <span>교사용 링크 복사</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
                 onClick={() => void handleCopyPortalLink('student')}
                 className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
               >
