@@ -13,11 +13,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { RosterStudent, SituationType, SubmissionRecord } from '../types.ts';
+import type {
+  RosterStudent,
+  SituationType,
+  StudentPresence,
+  SubmissionRecord,
+} from '../types.ts';
 
 interface TeacherActivityRosterViewProps {
   submissions: SubmissionRecord[];
   roster: RosterStudent[];
+  onlineStudents: StudentPresence[];
   onAddRosterStudent: (
     student: Omit<RosterStudent, 'id' | 'createdAt'>
   ) => Promise<void>;
@@ -30,7 +36,7 @@ interface TeacherActivityRosterViewProps {
   onRequestReset: () => void;
 }
 
-type ActivityFilter = 'all' | 'both' | 'partial' | 'none';
+type ActivityFilter = 'all' | 'online' | 'both' | 'partial' | 'none';
 
 function resolveSituationType(rec: SubmissionRecord): SituationType {
   if (rec.situationType) return rec.situationType;
@@ -44,6 +50,7 @@ function makeStudentKey(grade: string, classRoom: string, studentNumber: string)
 export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps> = ({
   submissions,
   roster,
+  onlineStudents,
   onAddRosterStudent,
   onUpdateRosterStudent,
   onDeleteRosterStudent,
@@ -66,6 +73,21 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
+
+  const onlineByKey = useMemo(() => {
+    const map = new Map<string, StudentPresence>();
+    for (const p of onlineStudents) {
+      const key = makeStudentKey(p.grade, p.classRoom, p.studentNumber);
+      const existing = map.get(key);
+      if (
+        !existing ||
+        new Date(p.lastSeenAt).getTime() > new Date(existing.lastSeenAt).getTime()
+      ) {
+        map.set(key, p);
+      }
+    }
+    return map;
+  }, [onlineStudents]);
 
   const submissionsByKey = useMemo(() => {
     const map = new Map<string, SubmissionRecord[]>();
@@ -96,6 +118,7 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
     return sortedRoster.map((student) => {
       const key = makeStudentKey(student.grade, student.classRoom, student.studentNumber);
       const studentSubs = submissionsByKey.get(key) ?? [];
+      const livePresence = onlineByKey.get(key) ?? null;
       const didNonVictim = studentSubs.some(
         (s) => resolveSituationType(s) === 'non_victim'
       );
@@ -103,7 +126,7 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
         (s) => resolveSituationType(s) === 'victim'
       );
       const evaluatedCount = studentSubs.filter((s) => s.evaluatedByTeacher).length;
-      const completionState: Exclude<ActivityFilter, 'all'> =
+      const completionState: 'both' | 'partial' | 'none' =
         didNonVictim && didVictim
           ? 'both'
           : didNonVictim || didVictim
@@ -113,21 +136,23 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
       return {
         student,
         studentSubs,
+        livePresence,
         didNonVictim,
         didVictim,
         evaluatedCount,
         completionState,
       };
     });
-  }, [sortedRoster, submissionsByKey]);
+  }, [sortedRoster, submissionsByKey, onlineByKey]);
 
   const summary = useMemo(() => {
     const totalRoster = rosterRows.length;
+    const onlineCount = onlineByKey.size;
     const bothDone = rosterRows.filter((r) => r.completionState === 'both').length;
     const partialDone = rosterRows.filter((r) => r.completionState === 'partial').length;
     const notStarted = rosterRows.filter((r) => r.completionState === 'none').length;
-    return { totalRoster, bothDone, partialDone, notStarted };
-  }, [rosterRows]);
+    return { totalRoster, onlineCount, bothDone, partialDone, notStarted };
+  }, [rosterRows, onlineByKey]);
 
   const unregisteredParticipants = useMemo(() => {
     const rosterKeys = new Set(
@@ -142,8 +167,25 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
         studentNumber: string;
         name: string;
         submissions: SubmissionRecord[];
+        livePresence: StudentPresence | null;
       }
     >();
+
+    for (const p of onlineStudents) {
+      const key = makeStudentKey(p.grade, p.classRoom, p.studentNumber);
+      if (rosterKeys.has(key)) continue;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          grade: p.grade.trim(),
+          classRoom: p.classRoom.trim(),
+          studentNumber: p.studentNumber.trim(),
+          name: p.name.trim() || `${p.classRoom}반 ${p.studentNumber}번`,
+          submissions: [],
+          livePresence: p,
+        });
+      }
+    }
 
     for (const sub of submissions) {
       const key = makeStudentKey(
@@ -163,16 +205,24 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
           studentNumber: sub.student.studentNumber.trim(),
           name: sub.student.name.trim() || `${sub.student.classRoom}반 ${sub.student.studentNumber}번`,
           submissions: [sub],
+          livePresence: onlineByKey.get(key) ?? null,
         });
       }
     }
 
     return Array.from(map.values());
-  }, [roster, submissions]);
+  }, [roster, submissions, onlineStudents, onlineByKey]);
 
   const filteredRows = useMemo(() => {
     return rosterRows.filter((row) => {
-      if (activityFilter !== 'all' && row.completionState !== activityFilter) {
+      if (activityFilter === 'online' && !row.livePresence) {
+        return false;
+      }
+      if (
+        activityFilter !== 'all' &&
+        activityFilter !== 'online' &&
+        row.completionState !== activityFilter
+      ) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -228,9 +278,6 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="space-y-1">
-          <div className="text-sm font-medium text-slate-500">
-            담임교사 · 도덕과 전담 교사용 학급 참여 확인 및 명단 관리
-          </div>
           <h2 className="text-2xl font-bold text-slate-900">
             학생 활동 현황 · 명단 관리
           </h2>
@@ -247,48 +294,50 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
       </div>
 
       {/* Activity Overview KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <div className="bg-white border border-sky-200 rounded-xl p-5">
+          <div className="text-sm text-slate-500">현재 접속중</div>
+          <div className="text-2xl font-bold text-sky-700 tabular-nums mt-1 flex items-center gap-2">
+            <span>{summary.onlineCount}명</span>
+            {summary.onlineCount > 0 && (
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+            )}
+          </div>
+        </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-sm text-slate-500">등록 학생 수</div>
           <div className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
             {summary.totalRoster}명
           </div>
-          <div className="text-xs text-slate-500 mt-1">학급 명단 기준</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-sm text-slate-500">2개 상황 모두 완료</div>
           <div className="text-2xl font-bold text-emerald-700 tabular-nums mt-1">
             {summary.bothDone}명
           </div>
-          <div className="text-xs text-slate-500 mt-1">비피해자 · 피해자 완료</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-sm text-slate-500">1개 상황 참여</div>
-          <div className="text-2xl font-bold text-sky-700 tabular-nums mt-1">
+          <div className="text-2xl font-bold text-slate-800 tabular-nums mt-1">
             {summary.partialDone}명
           </div>
-          <div className="text-xs text-slate-500 mt-1">나머지 1개 상황 남음</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-sm text-slate-500">미참여 학생</div>
           <div className="text-2xl font-bold text-amber-700 tabular-nums mt-1">
             {summary.notStarted}명
           </div>
-          <div className="text-xs text-slate-500 mt-1">아직 제출 기록 없음</div>
         </div>
       </div>
 
-      {/* Unregistered Student Submissions Alert */}
+      {/* Unregistered Student Submissions or Live Online Guests */}
       {unregisteredParticipants.length > 0 && (
         <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-sky-900">
               <UserCheck className="w-4 h-4 text-sky-700 shrink-0" aria-hidden="true" />
-              <span>명단에 아직 없는 참여 학생 ({unregisteredParticipants.length}명)</span>
+              <span>명단에 없는 접속·참여 학생 ({unregisteredParticipants.length}명)</span>
             </div>
-            <span className="text-xs text-sky-800">
-              학생용 링크로 접속해 기록을 제출한 학생을 클릭 한 번으로 명단에 추가할 수 있습니다.
-            </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {unregisteredParticipants.map((item) => (
@@ -296,13 +345,23 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
                 key={item.key}
                 className="bg-white border border-sky-200 rounded-xl p-3.5 flex items-center justify-between gap-3"
               >
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 truncate">
-                    {item.name}
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold text-slate-900 truncate">
+                      {item.name}
+                    </span>
+                    {item.livePresence && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        접속중
+                      </span>
+                    )}
                   </div>
-                  <div className="text-xs text-slate-500 tabular-nums">
-                    {item.grade}학년 {item.classRoom}반 {item.studentNumber}번 · 제출{' '}
-                    {item.submissions.length}건
+                  <div className="text-xs text-slate-500 tabular-nums truncate">
+                    {item.grade}학년 {item.classRoom}반 {item.studentNumber}번
+                    {item.livePresence
+                      ? ` · ${item.livePresence.activityLabel}`
+                      : ` · 제출 ${item.submissions.length}건`}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -327,14 +386,16 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>명단 등록</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInEvaluationRoom(item.submissions[0].id)}
-                    className="inline-flex items-center gap-0.5 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 whitespace-nowrap"
-                  >
-                    <span>기록</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  {item.submissions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenInEvaluationRoom(item.submissions[0].id)}
+                      className="inline-flex items-center gap-0.5 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 whitespace-nowrap"
+                    >
+                      <span>기록</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -451,10 +512,11 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
               />
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
               {(
                 [
                   { id: 'all', label: '전체' },
+                  { id: 'online', label: '접속중' },
                   { id: 'both', label: '모두 완료' },
                   { id: 'partial', label: '1개 참여' },
                   { id: 'none', label: '미참여' },
@@ -484,6 +546,7 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
                 <th className="py-3 px-4 whitespace-nowrap">학년·반</th>
                 <th className="py-3 px-4 whitespace-nowrap">번호</th>
                 <th className="py-3 px-4 whitespace-nowrap">이름</th>
+                <th className="py-3 px-4 whitespace-nowrap">접속 상태</th>
                 <th className="py-3 px-4 whitespace-nowrap">체험 현황</th>
                 <th className="py-3 px-4 whitespace-nowrap">교사 평가</th>
                 <th className="py-3 px-4 text-right whitespace-nowrap">관리</th>
@@ -492,228 +555,252 @@ export const TeacherActivityRosterView: React.FC<TeacherActivityRosterViewProps>
             <tbody className="divide-y divide-slate-100 text-sm">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
                     조건에 맞는 학생이 없습니다.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map(({ student: item, studentSubs, didNonVictim, didVictim, evaluatedCount }) => {
-                  const isEditing = editingRosterId === item.id;
-                  const isConfirmDelete = confirmDeleteRosterId === item.id;
+                filteredRows.map(
+                  ({
+                    student: item,
+                    studentSubs,
+                    livePresence,
+                    didNonVictim,
+                    didVictim,
+                    evaluatedCount,
+                  }) => {
+                    const isEditing = editingRosterId === item.id;
+                    const isConfirmDelete = confirmDeleteRosterId === item.id;
 
-                  return (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                        {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              value={editGrade}
-                              onChange={(e) => setEditGrade(e.target.value)}
-                              className="h-9 px-2 text-sm bg-white border border-slate-300 rounded-md"
-                            >
-                              <option value="4">4학년</option>
-                              <option value="5">5학년</option>
-                              <option value="6">6학년</option>
-                            </select>
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 whitespace-nowrap tabular-nums">
+                          {isEditing ? (
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={editGrade}
+                                onChange={(e) => setEditGrade(e.target.value)}
+                                className="h-9 px-2 text-sm bg-white border border-slate-300 rounded-md"
+                              >
+                                <option value="4">4학년</option>
+                                <option value="5">5학년</option>
+                                <option value="6">6학년</option>
+                              </select>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={2}
+                                value={editClassRoom}
+                                onChange={(e) =>
+                                  setEditClassRoom(e.target.value.replace(/[^0-9]/g, ''))
+                                }
+                                className="w-12 h-9 px-2 text-sm bg-white border border-slate-300 rounded-md tabular-nums"
+                              />
+                              <span className="text-xs text-slate-500">반</span>
+                            </div>
+                          ) : (
+                            <span className="font-medium text-slate-800">
+                              {item.grade}학년 {item.classRoom}반
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap tabular-nums">
+                          {isEditing ? (
                             <input
                               type="text"
                               inputMode="numeric"
                               maxLength={2}
-                              value={editClassRoom}
+                              value={editStudentNumber}
                               onChange={(e) =>
-                                setEditClassRoom(e.target.value.replace(/[^0-9]/g, ''))
+                                setEditStudentNumber(e.target.value.replace(/[^0-9]/g, ''))
                               }
-                              className="w-12 h-9 px-2 text-sm bg-white border border-slate-300 rounded-md tabular-nums"
+                              className="w-14 h-9 px-2 text-sm bg-white border border-slate-300 rounded-md tabular-nums"
                             />
-                            <span className="text-xs text-slate-500">반</span>
-                          </div>
-                        ) : (
-                          <span className="font-medium text-slate-800">
-                            {item.grade}학년 {item.classRoom}반
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap tabular-nums">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={2}
-                            value={editStudentNumber}
-                            onChange={(e) =>
-                              setEditStudentNumber(e.target.value.replace(/[^0-9]/g, ''))
-                            }
-                            className="w-14 h-9 px-2 text-sm bg-white border border-slate-300 rounded-md tabular-nums"
-                          />
-                        ) : (
-                          <span className="text-slate-700">{item.studentNumber}번</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {isEditing ? (
-                          <input
-                            type="text"
-                            maxLength={20}
-                            value={editName}
-                            onChange={(e) => setEditName(e.target.value)}
-                            className="w-28 h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-md font-medium"
-                          />
-                        ) : (
-                          <span className="font-semibold text-slate-900">{item.name}</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2 text-xs">
-                          <span
-                            className={`px-2 py-0.5 rounded font-medium ${
-                              didNonVictim
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-400'
-                            }`}
-                          >
-                            비피해자 {didNonVictim ? '완료' : '미참여'}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded font-medium ${
-                              didVictim
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-slate-100 text-slate-400'
-                            }`}
-                          >
-                            피해자 {didVictim ? '완료' : '미참여'}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {studentSubs.length === 0 ? (
-                          <span className="text-xs text-slate-400">제출 전</span>
-                        ) : (
-                          <div className="flex items-center gap-2">
+                          ) : (
+                            <span className="text-slate-700">{item.studentNumber}번</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              maxLength={20}
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              className="w-28 h-9 px-2.5 text-sm bg-white border border-slate-300 rounded-md font-medium"
+                            />
+                          ) : (
+                            <span className="font-semibold text-slate-900">{item.name}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {livePresence ? (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                <span>접속중</span>
+                              </span>
+                              <div className="text-[11px] text-slate-500">
+                                {livePresence.activityLabel}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">미접속</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="flex items-center gap-2 text-xs">
                             <span
-                              className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums ${
-                                evaluatedCount === studentSubs.length
-                                  ? 'text-emerald-700'
-                                  : 'text-amber-700'
+                              className={`px-2 py-0.5 rounded font-medium ${
+                                didNonVictim
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-slate-100 text-slate-400'
                               }`}
                             >
-                              {evaluatedCount === studentSubs.length && (
-                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              )}
-                              <span>
-                                {evaluatedCount}/{studentSubs.length}건 평가
-                              </span>
+                              비피해자 {didNonVictim ? '완료' : '미참여'}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => onOpenInEvaluationRoom(studentSubs[0].id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100 whitespace-nowrap"
+                            <span
+                              className={`px-2 py-0.5 rounded font-medium ${
+                                didVictim
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-slate-100 text-slate-400'
+                              }`}
                             >
-                              <ClipboardList className="w-3 h-3" aria-hidden="true" />
-                              <span>평가실 보기</span>
-                            </button>
+                              피해자 {didVictim ? '완료' : '미참여'}
+                            </span>
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={rosterBusy}
-                              onClick={async () => {
-                                if (
-                                  !editClassRoom.trim() ||
-                                  !editStudentNumber.trim() ||
-                                  !editName.trim()
-                                ) {
-                                  return;
-                                }
-                                setRosterBusy(true);
-                                try {
-                                  await onUpdateRosterStudent(item.id, {
-                                    grade: editGrade,
-                                    classRoom: editClassRoom.trim(),
-                                    studentNumber: editStudentNumber.trim(),
-                                    name: editName.trim(),
-                                  });
-                                  setEditingRosterId(null);
-                                } finally {
-                                  setRosterBusy(false);
-                                }
-                              }}
-                              className="px-2.5 py-1 text-xs font-semibold bg-sky-600 text-white rounded-md hover:bg-sky-700"
-                            >
-                              저장
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingRosterId(null)}
-                              className="p-1 text-slate-500 hover:text-slate-800"
-                              aria-label="수정 취소"
-                            >
-                              <X className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        ) : isConfirmDelete ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={rosterBusy}
-                              onClick={async () => {
-                                setRosterBusy(true);
-                                try {
-                                  await onDeleteRosterStudent(item.id);
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {studentSubs.length === 0 ? (
+                            <span className="text-xs text-slate-400">제출 전</span>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums ${
+                                  evaluatedCount === studentSubs.length
+                                    ? 'text-emerald-700'
+                                    : 'text-amber-700'
+                                }`}
+                              >
+                                {evaluatedCount === studentSubs.length && (
+                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {evaluatedCount}/{studentSubs.length}건 평가
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenInEvaluationRoom(studentSubs[0].id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100 whitespace-nowrap"
+                              >
+                                <ClipboardList className="w-3 h-3" aria-hidden="true" />
+                                <span>평가실 보기</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={rosterBusy}
+                                onClick={async () => {
+                                  if (
+                                    !editClassRoom.trim() ||
+                                    !editStudentNumber.trim() ||
+                                    !editName.trim()
+                                  ) {
+                                    return;
+                                  }
+                                  setRosterBusy(true);
+                                  try {
+                                    await onUpdateRosterStudent(item.id, {
+                                      grade: editGrade,
+                                      classRoom: editClassRoom.trim(),
+                                      studentNumber: editStudentNumber.trim(),
+                                      name: editName.trim(),
+                                    });
+                                    setEditingRosterId(null);
+                                  } finally {
+                                    setRosterBusy(false);
+                                  }
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold bg-sky-600 text-white rounded-md hover:bg-sky-700"
+                              >
+                                저장
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRosterId(null)}
+                                className="p-1 text-slate-500 hover:text-slate-800"
+                                aria-label="수정 취소"
+                              >
+                                <X className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : isConfirmDelete ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={rosterBusy}
+                                onClick={async () => {
+                                  setRosterBusy(true);
+                                  try {
+                                    await onDeleteRosterStudent(item.id);
+                                    setConfirmDeleteRosterId(null);
+                                  } finally {
+                                    setRosterBusy(false);
+                                  }
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold bg-rose-600 text-white rounded-md hover:bg-rose-700"
+                              >
+                                삭제 확인
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteRosterId(null)}
+                                className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                              >
+                                취소
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setConfirmDeleteRosterId(null);
-                                } finally {
-                                  setRosterBusy(false);
-                                }
-                              }}
-                              className="px-2.5 py-1 text-xs font-semibold bg-rose-600 text-white rounded-md hover:bg-rose-700"
-                            >
-                              삭제 확인
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteRosterId(null)}
-                              className="px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900"
-                            >
-                              취소
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmDeleteRosterId(null);
-                                setEditingRosterId(item.id);
-                                setEditGrade(item.grade);
-                                setEditClassRoom(item.classRoom);
-                                setEditStudentNumber(item.studentNumber);
-                                setEditName(item.name);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200"
-                            >
-                              <Pencil className="w-3 h-3" aria-hidden="true" />
-                              <span>수정</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingRosterId(null);
-                                setConfirmDeleteRosterId(item.id);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 rounded-md hover:bg-rose-100"
-                            >
-                              <Trash2 className="w-3 h-3" aria-hidden="true" />
-                              <span>삭제</span>
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
+                                  setEditingRosterId(item.id);
+                                  setEditGrade(item.grade);
+                                  setEditClassRoom(item.classRoom);
+                                  setEditStudentNumber(item.studentNumber);
+                                  setEditName(item.name);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200"
+                              >
+                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                                <span>수정</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRosterId(null);
+                                  setConfirmDeleteRosterId(item.id);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 rounded-md hover:bg-rose-100"
+                              >
+                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                <span>삭제</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  }
+                )
               )}
             </tbody>
           </table>

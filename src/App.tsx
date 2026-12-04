@@ -14,6 +14,14 @@ import { SCENARIOS } from './data/scenarios.ts';
 import { SEED_ROSTER } from './data/seedRoster.ts';
 import { SEED_SUBMISSIONS } from './data/seedSubmissions.ts';
 import {
+  clearStudentPresence,
+  getPresenceSessionId,
+  isPresenceActive,
+  PRESENCE_HEARTBEAT_MS,
+  subscribeToPresence,
+  upsertStudentPresence,
+} from './services/presenceStore.ts';
+import {
   createRosterStudentInFirestore,
   deleteRosterStudentInFirestore,
   resetRosterInFirestore,
@@ -30,6 +38,7 @@ import type {
   RosterStudent,
   RubricScores,
   ScenarioDraft,
+  StudentPresence,
   StudentProfile,
   SubmissionRecord,
   TeacherDraft,
@@ -133,6 +142,8 @@ export default function App() {
   const [resetKey, setResetKey] = useState<number>(0);
   const [resetNotice, setResetNotice] = useState<string>('');
   const [focusedSubmissionId, setFocusedSubmissionId] = useState<string | null>(null);
+  const [presenceRecords, setPresenceRecords] = useState<StudentPresence[]>([]);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
 
   // Sync portal mode if URL query or hash changes
   useEffect(() => {
@@ -283,6 +294,33 @@ export default function App() {
     return () => {
       cancelled = true;
       if (unsub) unsub();
+    };
+  }, [portalMode, teacherToken]);
+
+  // Subscribe to real-time student presence ONLY when authenticated in teacher mode
+  useEffect(() => {
+    if (portalMode !== 'teacher' || !teacherToken) {
+      setPresenceRecords([]);
+      return;
+    }
+
+    let unsub: (() => void) | undefined;
+    try {
+      unsub = subscribeToPresence((records) => {
+        setPresenceRecords(records);
+        setPresenceNowMs(Date.now());
+      });
+    } catch {
+      // ignore offline error
+    }
+
+    const tick = window.setInterval(() => {
+      setPresenceNowMs(Date.now());
+    }, 10_000);
+
+    return () => {
+      if (unsub) unsub();
+      window.clearInterval(tick);
     };
   }, [portalMode, teacherToken]);
 
@@ -612,6 +650,9 @@ export default function App() {
   const handleConfirmFullReset = async () => {
     if (!teacherToken) return;
 
+    const seedSubmissionIds = new Set(SEED_SUBMISSIONS.map((s) => s.id));
+    const seedRosterIds = new Set(SEED_ROSTER.map((r) => r.id));
+
     clearAllAppStorage();
     setShowResetModal(false);
     setActiveTab(getDefaultTabForMode(portalMode));
@@ -619,8 +660,18 @@ export default function App() {
     setActiveScene('select');
     setStudent(DEFAULT_STUDENT);
     setStudentConfirmed(false);
-    setSubmissions([...SEED_SUBMISSIONS]);
-    setRoster([...SEED_ROSTER]);
+    setSubmissions((prev) => {
+      const existingSeeds = new Map(
+        prev.filter((s) => seedSubmissionIds.has(s.id)).map((s) => [s.id, s])
+      );
+      return SEED_SUBMISSIONS.map((seed) => existingSeeds.get(seed.id) ?? seed);
+    });
+    setRoster((prev) => {
+      const existingSeeds = new Map(
+        prev.filter((r) => seedRosterIds.has(r.id)).map((r) => [r.id, r])
+      );
+      return SEED_ROSTER.map((seed) => existingSeeds.get(seed.id) ?? seed);
+    });
     setSimulationDrafts({});
     setTeacherDrafts({});
     setResetKey((k) => k + 1);
@@ -652,7 +703,7 @@ export default function App() {
       }
     }
 
-    setResetNotice('모든 입력 데이터가 초기 상태로 돌아갔습니다.');
+    setResetNotice('새로 입력된 데이터가 초기화되었으며, 기본 가상 학생 4명의 기록은 유지되었습니다.');
     setTimeout(() => {
       setResetNotice('');
     }, 3500);
@@ -692,6 +743,67 @@ export default function App() {
     Boolean(student.name.trim());
 
   const isTeacherAuthenticated = portalMode === 'teacher' && Boolean(teacherToken);
+
+  const studentActivityLabel = useMemo(() => {
+    if (activeTab === 'journal') return '나의 성장 기록 열람 중';
+    if (activeScene === 'stage') {
+      return activeScenario.situationType === 'victim'
+        ? '피해자 상황 체험 중'
+        : '비피해자 상황 체험 중';
+    }
+    return '상황 선택 중';
+  }, [activeTab, activeScene, activeScenario.situationType]);
+
+  // Broadcast live student presence heartbeat while student session is active
+  useEffect(() => {
+    const sessionId = getPresenceSessionId();
+    if (portalMode !== 'student' || !isStudentReady) {
+      void clearStudentPresence(sessionId).catch(() => {});
+      return;
+    }
+
+    const sendHeartbeat = () => {
+      void upsertStudentPresence(sessionId, student, studentActivityLabel, true).catch(
+        () => {}
+      );
+    };
+
+    sendHeartbeat();
+    const timer = window.setInterval(sendHeartbeat, PRESENCE_HEARTBEAT_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+    const handleLeave = () => {
+      void clearStudentPresence(sessionId).catch(() => {});
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleLeave);
+    window.addEventListener('beforeunload', handleLeave);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleLeave);
+      window.removeEventListener('beforeunload', handleLeave);
+    };
+  }, [
+    portalMode,
+    isStudentReady,
+    student.grade,
+    student.classRoom,
+    student.studentNumber,
+    student.name,
+    studentActivityLabel,
+  ]);
+
+  const onlineStudents = useMemo(
+    () => presenceRecords.filter((p) => isPresenceActive(p, presenceNowMs)),
+    [presenceRecords, presenceNowMs]
+  );
 
   const handleClearFocusedSubmission = useCallback(() => {
     setFocusedSubmissionId(null);
@@ -845,6 +957,7 @@ export default function App() {
               <TeacherDashboardView
                 submissions={submissions}
                 roster={roster}
+                onlineStudents={onlineStudents}
                 teacherDrafts={teacherDrafts}
                 resetKey={resetKey}
                 focusedSubmissionId={focusedSubmissionId}
@@ -861,6 +974,7 @@ export default function App() {
           <TeacherActivityRosterView
             submissions={submissions}
             roster={roster}
+            onlineStudents={onlineStudents}
             onAddRosterStudent={handleAddRosterStudent}
             onUpdateRosterStudent={handleUpdateRosterStudent}
             onDeleteRosterStudent={handleDeleteRosterStudent}

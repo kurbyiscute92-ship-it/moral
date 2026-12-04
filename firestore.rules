@@ -159,6 +159,21 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64;
     }
 
+    function isValidPresence(data) {
+      return data.keys().hasOnly([
+          'id', 'grade', 'classRoom', 'studentNumber', 'name',
+          'isOnline', 'activityLabel', 'lastSeenAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.grade is string && data.grade.size() > 0 && data.grade.size() <= 10
+        && data.classRoom is string && data.classRoom.size() > 0 && data.classRoom.size() <= 10
+        && data.studentNumber is string && data.studentNumber.size() > 0 && data.studentNumber.size() <= 10
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 30
+        && data.isOnline is bool
+        && data.activityLabel is string && data.activityLabel.size() > 0 && data.activityLabel.size() <= 80
+        && data.lastSeenAt is string && data.lastSeenAt.size() > 0 && data.lastSeenAt.size() <= 64;
+    }
+
     // Connection health check path required by Firestore SDK validation
     match /test/connection {
       allow get: if true;
@@ -216,6 +231,23 @@ service cloud.firestore {
           'name'
         ]);
       allow delete: if isValidId(rosterId);
+    }
+
+    // Real-time student online presence heartbeat
+    match /presence/{presenceId} {
+      allow get: if isValidId(presenceId);
+      allow list: if request.query.limit != null && request.query.limit <= 500;
+      allow create: if isValidId(presenceId)
+        && isValidPresence(incoming())
+        && incoming().id == presenceId;
+      allow update: if isValidId(presenceId)
+        && isValidPresence(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'grade', 'classRoom', 'studentNumber', 'name',
+          'isOnline', 'activityLabel', 'lastSeenAt'
+        ]);
+      allow delete: if isValidId(presenceId);
     }
   }
 }

@@ -234,6 +234,62 @@
         "name",
         "createdAt"
       ]
+    },
+    "StudentPresence": {
+      "title": "StudentPresence",
+      "description": "Real-time student online presence and current activity indicator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "classRoom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "studentNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "activityLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "id",
+        "grade",
+        "classRoom",
+        "studentNumber",
+        "name",
+        "isOnline",
+        "activityLabel",
+        "lastSeenAt"
+      ]
     }
   },
   "firestore": {
@@ -244,6 +300,10 @@
     "/roster/{rosterId}": {
       "schema": { "$ref": "#/entities/RosterStudent" },
       "description": "Classroom student roster entries managed by teachers (add, edit, delete)."
+    },
+    "/presence/{presenceId}": {
+      "schema": { "$ref": "#/entities/StudentPresence" },
+      "description": "Real-time student online presence heartbeat documents."
     }
   }
 }

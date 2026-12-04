@@ -24,6 +24,17 @@ export interface RosterStudent {
   createdAt: string;
 }
 
+export interface StudentPresence {
+  id: string;
+  grade: string;
+  classRoom: string;
+  studentNumber: string;
+  name: string;
+  isOnline: boolean;
+  activityLabel: string;
+  lastSeenAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   sender: string;

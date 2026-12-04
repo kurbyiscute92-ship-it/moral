@@ -233,19 +233,34 @@ export async function updateEvaluationInFirestore(
   }
 }
 
+const SEED_SUBMISSION_IDS = new Set(SEED_SUBMISSIONS.map((seed) => seed.id));
+
 export async function resetSubmissionsInFirestore(): Promise<void> {
   try {
     const snap = await getDocs(
       query(collection(db, SUBMISSIONS_COLLECTION), limit(500))
     );
+    const existingIds = new Set(snap.docs.map((d) => d.id));
     const batch = writeBatch(db);
+    let hasWrites = false;
+
     snap.docs.forEach((docSnap) => {
-      batch.delete(docSnap.ref);
+      if (!SEED_SUBMISSION_IDS.has(docSnap.id)) {
+        batch.delete(docSnap.ref);
+        hasWrites = true;
+      }
     });
+
     for (const seed of SEED_SUBMISSIONS) {
-      batch.set(doc(db, SUBMISSIONS_COLLECTION, seed.id), seed);
+      if (!existingIds.has(seed.id)) {
+        batch.set(doc(db, SUBMISSIONS_COLLECTION, seed.id), seed);
+        hasWrites = true;
+      }
     }
-    await batch.commit();
+
+    if (hasWrites) {
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, SUBMISSIONS_COLLECTION);
   }

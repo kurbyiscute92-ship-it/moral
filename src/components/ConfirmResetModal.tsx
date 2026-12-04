@@ -58,11 +58,14 @@ export const ConfirmResetModal: React.FC<ConfirmResetModalProps> = ({
         </div>
 
         <p id="reset-modal-desc" className="text-sm text-slate-600 leading-relaxed">
-          입력한 학생 정보(학년·반·번호), 진행 중인 시뮬레이션 선택과 답변,
-          성찰 기록 및 선생님이 작성한 평가 내용이 모두 지워지고 처음 기본 상태로 돌아갑니다.
+          새로 제출된 학생 성찰 기록, 추가·수정된 명단, 입력 중인 시뮬레이션 답변과 초안이 초기화됩니다.
+          <br />
+          <span className="text-slate-800 font-medium">
+            처음부터 있던 가상 학생 4명(김하늘·박도윤·이서아·정우진)의 기본 기록은 유지됩니다.
+          </span>
           <br />
           <strong className="text-rose-700 font-semibold">
-            초기화한 뒤에는 다시 되돌릴 수 없습니다.
+            초기화한 뒤에는 새로 쌓인 기록을 다시 되돌릴 수 없습니다.
           </strong>
         </p>
 

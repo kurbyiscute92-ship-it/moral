@@ -141,19 +141,34 @@ export async function deleteRosterStudentInFirestore(id: string): Promise<void> 
   }
 }
 
+const SEED_ROSTER_IDS = new Set(SEED_ROSTER.map((item) => item.id));
+
 export async function resetRosterInFirestore(): Promise<void> {
   try {
     const snap = await getDocs(
       query(collection(db, ROSTER_COLLECTION), limit(500))
     );
+    const existingIds = new Set(snap.docs.map((d) => d.id));
     const batch = writeBatch(db);
+    let hasWrites = false;
+
     snap.docs.forEach((docSnap) => {
-      batch.delete(docSnap.ref);
+      if (!SEED_ROSTER_IDS.has(docSnap.id)) {
+        batch.delete(docSnap.ref);
+        hasWrites = true;
+      }
     });
+
     for (const item of SEED_ROSTER) {
-      batch.set(doc(db, ROSTER_COLLECTION, item.id), item);
+      if (!existingIds.has(item.id)) {
+        batch.set(doc(db, ROSTER_COLLECTION, item.id), item);
+        hasWrites = true;
+      }
     }
-    await batch.commit();
+
+    if (hasWrites) {
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, ROSTER_COLLECTION);
   }

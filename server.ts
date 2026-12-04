@@ -309,8 +309,14 @@ async function startServer() {
   });
 
   app.post('/api/submissions/reset', requireTeacherAuth, (_req, res) => {
-    writeStore([...SEED_SUBMISSIONS]);
-    res.json({ ok: true, submissions: SEED_SUBMISSIONS });
+    const seedIds = new Set(SEED_SUBMISSIONS.map((s) => s.id));
+    const current = ensureStore();
+    const existingSeedMap = new Map(
+      current.filter((s) => seedIds.has(s.id)).map((s) => [s.id, s])
+    );
+    const preserved = SEED_SUBMISSIONS.map((seed) => existingSeedMap.get(seed.id) ?? seed);
+    writeStore(preserved);
+    res.json({ ok: true, submissions: preserved });
   });
 
   app.get('/api/roster', requireTeacherAuth, (_req, res) => {
@@ -376,8 +382,14 @@ async function startServer() {
   });
 
   app.post('/api/roster/reset', requireTeacherAuth, (_req, res) => {
-    writeRosterStore([...SEED_ROSTER]);
-    res.json({ ok: true, roster: SEED_ROSTER });
+    const seedIds = new Set(SEED_ROSTER.map((r) => r.id));
+    const current = ensureRosterStore();
+    const existingSeedMap = new Map(
+      current.filter((r) => seedIds.has(r.id)).map((r) => [r.id, r])
+    );
+    const preserved = SEED_ROSTER.map((seed) => existingSeedMap.get(seed.id) ?? seed);
+    writeRosterStore(preserved);
+    res.json({ ok: true, roster: preserved });
   });
 
   app.post('/api/reflection-scaffolding', async (req, res) => {
